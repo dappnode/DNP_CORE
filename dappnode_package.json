@@ -1,6 +1,6 @@
 {
   "name": "core.dnp.dappnode.eth",
-  "version": "0.3.30",
+  "version": "0.3.31",
   "description": "DAppNode package responsible for managing the core packages",
   "type": "dncore",
   "architectures": ["linux/amd64", "linux/arm64"],
@@ -22,7 +22,7 @@
   "license": "GPL-3.0",
   "dependencies": {
     "bind.dnp.dappnode.eth": "0.2.16",
-    "dappmanager.dnp.dappnode.eth": "0.2.131",
+    "dappmanager.dnp.dappnode.eth": "0.2.132",
     "notifications.dnp.dappnode.eth": "0.1.10",
     "premium.dnp.dappnode.eth": "0.1.2"
   },
