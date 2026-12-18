@@ -564,5 +564,12 @@
       "https://api.ipfs.dappnode.io": "Tue, 15 Dec 2026 09:47:01 GMT"
     },
     "link": "https://dappnode.github.io/sdk-publish/?r=core.dnp.dappnode.eth&v=0.3.30&h=%2Fipfs%2FQmNdbkKkrNndUe5wRSGWv1jJJQppk4FrT6v6gvWeQFgEHT"
+  },
+  "0.3.31": {
+    "hash": "/ipfs/QmWYsP1c6XVamCM6o9Q6r6z13QYBhyUUQroj1WvSmfTUWv",
+    "uploadedTo": {
+      "https://api.ipfs.dappnode.io": "Fri, 18 Dec 2026 13:00:17 GMT"
+    },
+    "link": "https://dappnode.github.io/sdk-publish/?r=core.dnp.dappnode.eth&v=0.3.31&h=%2Fipfs%2FQmWYsP1c6XVamCM6o9Q6r6z13QYBhyUUQroj1WvSmfTUWv"
   }
 }
