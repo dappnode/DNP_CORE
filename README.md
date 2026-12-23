@@ -19,7 +19,7 @@ To release changes under `src/` when no pin moved, run **Propose release** by ha
 
 To build core together with packages that are still waiting for their signature, pin them with `overrides`, merge, and run **Release** by hand with `allow_unpublished_pins`. Sign those packages before core.
 
-The logic lives in Tropibot's `release-runner`, which the workflows run from the `dappnode/tropibot` image. It reads the APM contracts directly. `plan` only edits `dappnode_package.json` and `docker-compose.yml` in the checkout, so it is safe to try locally and inspect with `git diff`:
+The logic lives in Tropibot's `release-runner`, which the workflows run from the `dappnode/tropibot` image. It reads published versions from the DApp Explorer subgraph and treats a subgraph that is behind the chain, or unreachable, as an error and not as "not published". `plan` only edits `dappnode_package.json` and `docker-compose.yml` in the checkout, so it is safe to try locally and inspect with `git diff`:
 
 ```bash
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:$PWD" -w "$PWD" dappnode/tropibot:v0.1.18 release-runner core plan --workspace "$PWD"
