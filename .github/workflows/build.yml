@@ -10,5 +10,9 @@ on:
 
 jobs:
   build:
+    # The called job asks for exactly these, and cannot be given more than the caller has.
+    permissions:
+      contents: read
+      pull-requests: write
     uses: dappnode/workflows/.github/workflows/dappnode-build-hash.yml@master
     secrets: inherit
