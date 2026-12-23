@@ -1,0 +1,114 @@
+name: Release
+
+# Builds the core version in the manifest and creates its GitHub pre-release with the
+# signing link. It does nothing unless that version is the next one after the latest
+# on-chain, so ordinary merges to master do not release.
+#
+# While a release waits for its signature, later merges that touch the package rebuild
+# the same version, so the pre-release always matches master.
+on:
+  push:
+    branches: [master]
+    paths:
+      - dappnode_package.json
+      - docker-compose.yml
+      - "src/**"
+  workflow_dispatch:
+    inputs:
+      allow_unpublished_pins:
+        description: "Release even if a pinned version is not on-chain yet. Sign those packages before core"
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  DAPPNODE_SDK_VERSION: "0.3.57"
+  # Holds release-runner, which reads the chain and checks the release.
+  TROPIBOT_IMAGE: dappnode/tropibot:v0.1.18
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/master'
+    steps:
+      - uses: actions/checkout@v7
+
+      # Runs as the runner user, with paths mounted where they are on the host, so the
+      # outputs it writes land where the next steps expect them.
+      - name: Check the release
+        id: check
+        env:
+          ALLOW_UNPUBLISHED: ${{ inputs.allow_unpublished_pins || false }}
+        run: |
+          args=(core check --workspace "$PWD" --github-output "$GITHUB_OUTPUT")
+          if [ "$ALLOW_UNPUBLISHED" = "true" ]; then args+=(--allow-unpublished); fi
+          output_dir="$(dirname "$GITHUB_OUTPUT")"
+          docker run --rm --user "$(id -u):$(id -g)" \
+            --volume "$PWD:$PWD" --volume "$output_dir:$output_dir" \
+            --workdir "$PWD" "$TROPIBOT_IMAGE" release-runner "${args[@]}"
+
+      - uses: actions/setup-node@v7
+        if: steps.check.outputs.release == 'true'
+        with:
+          node-version: "24.22.3"
+
+      # The SDK takes the next version from the chain, not from the manifest. The check
+      # above made sure both agree, so the tag it creates on this commit holds the
+      # manifest that was built.
+      - name: Build and create the pre-release
+        if: steps.check.outputs.release == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUMP: ${{ steps.check.outputs.bump }}
+        run: npx "@dappnode/dappnodesdk@${DAPPNODE_SDK_VERSION}" publish "$BUMP" --dappnode_team_preset
+
+      - name: Confirm the built version
+        if: steps.check.outputs.release == 'true'
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          built="$(jq -r .version dappnode_package.json)"
+          if [ "$built" != "$VERSION" ]; then
+            echo "::error::The SDK built $built but the manifest says $VERSION. Another core version reached the chain during this run."
+            exit 1
+          fi
+
+      - name: Warn about pins that are not on-chain
+        if: steps.check.outputs.release == 'true' && steps.check.outputs.unpublished != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.check.outputs.version }}
+          UNPUBLISHED: ${{ steps.check.outputs.unpublished }}
+        run: |
+          {
+            echo "> [!CAUTION]"
+            echo "> Do not sign core yet. These pins are not on-chain: ${UNPUBLISHED}. Publish them first, or nodes will not be able to install this core."
+            echo
+            gh release view "v${VERSION}" --json body --jq .body
+          } >"${RUNNER_TEMP}/release-body.md"
+          gh release edit "v${VERSION}" --notes-file "${RUNNER_TEMP}/release-body.md"
+
+      - name: Summary
+        if: steps.check.outputs.release == 'true'
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+          UNPUBLISHED: ${{ steps.check.outputs.unpublished }}
+        run: |
+          {
+            echo "## Core ${VERSION} is built"
+            echo
+            echo "- Unsigned hash: \`$(jq -r --arg v "$VERSION" '.[$v].hash' releases.json)\`"
+            echo "- [Sign and publish]($(jq -r --arg v "$VERSION" '.[$v].link' releases.json))"
+            echo "- [Pre-release](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/v${VERSION})"
+            if [ -n "$UNPUBLISHED" ]; then
+              echo
+              echo "**Do not sign core yet.** Not on-chain: ${UNPUBLISHED}"
+            fi
+          } >>"$GITHUB_STEP_SUMMARY"

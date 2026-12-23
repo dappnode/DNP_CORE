@@ -1,0 +1,82 @@
+name: Propose release
+
+# Keeps one pull request, from the branch release/next, that points every pin at the
+# latest version published on-chain and sets the next core version. Merging it is the
+# approval to release: the Release workflow builds whatever lands on master.
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Core version bump. auto is patch"
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
+      overrides:
+        description: "Pin exact versions instead of the on-chain latest, e.g. 'dappmanager=0.2.133 vpn=0.2.13'"
+        type: string
+        default: ""
+      force:
+        description: "Propose a release even if no pin changed, e.g. to ship changes under src/"
+        type: boolean
+        default: false
+
+concurrency:
+  group: propose-release
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Holds release-runner, which reads the chain and decides the versions.
+  TROPIBOT_IMAGE: dappnode/tropibot:v0.1.18
+
+jobs:
+  propose:
+    name: Propose release
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/master'
+    steps:
+      # A pull request opened with the default token would not start the build workflow.
+      - uses: actions/create-github-app-token@v3
+        id: app-token
+        with:
+          client-id: ${{ vars.TROPI_APP_ID }}
+          private-key: ${{ secrets.TROPI_APP_PRIVATE_KEY }}
+
+      - uses: actions/checkout@v7
+
+      # Runs as the runner user, with paths mounted where they are on the host, so the
+      # files it edits and the outputs it writes land where the next steps expect them.
+      - name: Plan the release
+        id: plan
+        env:
+          BUMP: ${{ inputs.bump || 'auto' }}
+          OVERRIDES: ${{ inputs.overrides }}
+          FORCE: ${{ inputs.force || false }}
+          PR_BODY_FILE: ${{ runner.temp }}/pr-body.md
+        run: |
+          args=(core plan --workspace "$PWD" --bump "$BUMP" --overrides "$OVERRIDES")
+          args+=(--pr-body "$PR_BODY_FILE" --github-output "$GITHUB_OUTPUT")
+          if [ "$FORCE" = "true" ]; then args+=(--force); fi
+          output_dir="$(dirname "$GITHUB_OUTPUT")"
+          docker run --rm --user "$(id -u):$(id -g)" \
+            --volume "$PWD:$PWD" --volume "$RUNNER_TEMP:$RUNNER_TEMP" --volume "$output_dir:$output_dir" \
+            --workdir "$PWD" "$TROPIBOT_IMAGE" release-runner "${args[@]}"
+
+      # With nothing to change this closes a pull request that is no longer needed.
+      - name: Open or update the pull request
+        uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          branch: release/next
+          base: master
+          add-paths: |
+            dappnode_package.json
+            docker-compose.yml
+          commit-message: ${{ steps.plan.outputs.title }}
+          title: ${{ steps.plan.outputs.title }}
+          body-path: ${{ runner.temp }}/pr-body.md
+          delete-branch: true
